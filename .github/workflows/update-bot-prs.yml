@@ -17,6 +17,13 @@ name: update-bot-prs
 #
 # On push to main, plus an hourly sweep: a merge that auto-merge performs on
 # GITHUB_TOKEN's behalf (Dependabot's) is itself a push that wakes nothing.
+#
+# Stall fallback. GitHub's auto-merge occasionally never fires on a PR that meets
+# every requirement (housing-almanac#53 and #58, labor-almanac#54 sat for hours or
+# days: current, green, armed). So an armed PR that is current, reported clean,
+# and whose checks all finished green at least STALL_MINUTES ago is merged here
+# directly, pinned to the head commit that was inspected. The merge still goes
+# through the ruleset; a PR it rejects is logged and left alone.
 
 on:
   push:
@@ -45,8 +52,9 @@ jobs:
           app-id: ${{ vars.WILLOW_CI_APP_ID }}
           private-key: ${{ secrets.WILLOW_CI_PRIVATE_KEY }}
 
-      - name: Update armed PRs that fell behind
+      - name: Update armed PRs that fell behind, merge ones auto-merge missed
         env:
+          STALL_MINUTES: "30"
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -63,7 +71,31 @@ jobs:
             # Commits on the base branch that this PR's head lacks.
             behind=$(gh api "repos/$REPO/compare/$sha...$base" --jq .ahead_by)
             if [ "${behind:-0}" = "0" ]; then
-              echo "#$number is current"
+              # Current. Stalled only if GitHub calls it clean and every check on the
+              # head finished green (success, skipped or neutral) long enough ago that
+              # auto-merge should already have acted.
+              state=$(gh api "repos/$REPO/pulls/$number" --jq .mergeable_state)
+              checks=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" --jq '
+                if (.check_runs | length) == 0 then "none"
+                elif any(.check_runs[]; .status != "completed") then "running"
+                elif any(.check_runs[]; (.conclusion | IN("success","skipped","neutral")) | not) then "failed"
+                else "green \([.check_runs[].completed_at] | max)" end')
+              if [ "$state" != "clean" ] || [ "${checks%% *}" != "green" ]; then
+                echo "#$number is current (state=$state, checks=${checks%% *})"
+                continue
+              fi
+              idle=$(( ($(date -u +%s) - $(date -u -d "${checks#green }" +%s)) / 60 ))
+              if [ "$idle" -lt "$STALL_MINUTES" ]; then
+                echo "#$number is current and green ${idle}m ago — giving auto-merge time"
+                continue
+              fi
+              if gh api -X PUT "repos/$REPO/pulls/$number/merge" \
+                   -f merge_method=merge -f sha="$sha" --silent; then
+                echo "#$number was armed, current and green for ${idle}m without merging — merged"
+              else
+                echo "::warning::#$number looks stalled (armed, current, green ${idle}m) but"\
+                     "the merge was refused; it needs a human."
+              fi
               continue
             fi
             if gh api -X PUT "repos/$REPO/pulls/$number/update-branch" \
