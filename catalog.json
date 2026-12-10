@@ -1546,6 +1546,16 @@
         "redirect_chain": [],
         "fingerprint_result": "no-baseline"
       },
+      "recovery": [
+        {
+          "via": "wayback",
+          "url": "https://web.archive.org/web/20261208161938/https://waterdata.usgs.gov/nwis",
+          "authenticity": "timestamped",
+          "permission": "ok",
+          "captured": "2026-12-08",
+          "notes": "Recorded by scripts/capture_archives.py on 2026-12-10: the newest existing capture (Save Page Now returned 0)."
+        }
+      ],
       "coverage": {
         "spatial": "United States and territories",
         "temporal": "site-dependent; many decades",
