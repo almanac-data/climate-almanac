@@ -37,6 +37,13 @@ observed:
   redirect_chain:
   - https://podaac.jpl.nasa.gov/cloud-datasets?search=GRACE_LAND_MASCON_CRI_TIME_SERIES_RL0603_Mascons
   fingerprint_result: no-baseline
+recovery:
+- via: wayback
+  url: https://web.archive.org/web/20261216223751/https://podaac.jpl.nasa.gov/dataset/GRACE_LAND_MASCON_CRI_TIME_SERIES_RL0603_Mascons
+  authenticity: timestamped
+  permission: ok
+  captured: '2026-12-16'
+  notes: 'Recorded by scripts/capture_archives.py on 2026-12-16: a capture it requested from Save Page Now.'
 coverage:
   spatial: global land
   temporal: 2002-present (mission gaps documented)
