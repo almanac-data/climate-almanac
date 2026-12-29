@@ -1,0 +1,39 @@
+id: noaa-psl-gridded-climate
+type: dataset
+title: NOAA PSL Gridded Climate Datasets
+description: |
+  Search global and regional climate grids, including CPC daily precipitation, GHCN-CAMS monthly land air temperature and NCEP/NCAR reanalysis. For supported variables, use Plot/Subset to download a NetCDF file for a selected area and date range.
+publisher: NOAA Physical Sciences Laboratory (PSL)
+jurisdiction:
+  scope: national
+  country: US
+topics:
+- reanalysis
+- gridded
+- precipitation
+- temperature
+source:
+  canonical_url: https://psl.noaa.gov/data/gridded/
+access:
+  method:
+  - web
+  auth_required: false
+  auth_note: null
+  rate_limit: null
+format:
+- netcdf
+status: live
+status_since: '2026-12-29'
+status_source: auto
+observed:
+  checked: '2026-12-29'
+  reachable: null
+  http_status: null
+  final_url: null
+coverage:
+  spatial: global and regional grids
+  temporal: varies by dataset
+license: public-domain (US government material unless a product specifies otherwise, see https://psl.noaa.gov/disclaimer/)
+attribution: NOAA/OAR/PSL, Boulder, Colorado, USA, https://psl.noaa.gov/. Cite each dataset as directed on its product page.
+notes: |
+  The catalog includes both current and historical datasets. Updates to NCEP/NCAR Reanalysis 1 ended in March 2026. NOAA retains the historical data and explains the change at https://psl.noaa.gov/news/2026/r1datanotice.html
