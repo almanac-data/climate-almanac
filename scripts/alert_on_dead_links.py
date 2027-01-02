@@ -15,8 +15,10 @@ Design:
     (e.g. an agency rotates its base URL and 9 datasets fail at once), suppress the
     individual issues and open ONE agency-level `[outage]` issue with a task list and
     an embedded JSON manifest for scraping tools.
-  * Auto-close on recovery. An open automated issue whose endpoint is reachable again
-    is closed with a dated comment. The alarm resets itself.
+  * Auto-close once the alarm no longer holds. An open automated issue whose entry is
+    no longer flagged is closed with a dated comment saying why: reachable again,
+    blocked by bot protection (blocked != dead), or reclassified by a curator. An
+    entry missing from the report proves nothing, so its issue stays open.
 
 Read-only by default-ish: pass --dry-run to print the plan without touching GitHub.
 
@@ -168,8 +170,8 @@ def _entry_issue_body(r: dict, today: str) -> str:
         "- If it moved, set `status: moved` or `redirected` and update `source.canonical_url`.\n"
         "- If it is gone, set `status: dark`, add a `notes` line and "
         "a `recovery[]` candidate (e.g. `via: wayback`).\n"
-        "- If it is a transient blip, no change — this issue auto-closes when the "
-        "probe succeeds again.\n\n"
+        "- If it is a transient blip, no change — this issue auto-closes once the "
+        "source works again or merely blocks the probe (blocked is not dead).\n\n"
         "_Opened automatically from the daily reachability probe "
         "(`scripts/check_links.py`)._"
     )
@@ -203,11 +205,26 @@ def _outage_issue_body(host: str, group: list[dict], today: str) -> str:
         "For scraping / triage tools:\n\n"
         f"```json\n{manifest}\n```\n\n"
         "Individual per-dataset alerts for this host are suppressed while this "
-        "outage issue is open. It auto-closes when every dataset above is reachable "
-        "again.\n\n"
+        "outage issue is open. It auto-closes when this host no longer has "
+        "enough dead datasets to count as an outage.\n\n"
         "_Opened automatically from the daily reachability probe "
         "(`scripts/check_links.py`)._"
     )
+
+
+def _close_reason(r: dict, today: str) -> str:
+    """Why an entry that is no longer flagged no longer needs its dead-link issue.
+
+    Only the first case may claim the source works: a blocked probe shows that the
+    host answers, not that the data is still there.
+    """
+    if r.get("reachable"):
+        return f"Reachable again as of {today} (HTTP {r['http']})."
+    if r.get("blocked"):
+        return (f"No longer dead as of {today}: the host answers, but blocks the probe "
+                f"(HTTP {r['http']}). The data itself could not be verified automatically.")
+    return (f"Still unreachable as of {today}, but the entry is now declared "
+            f"`{r['declared_status']}`, so this is expected.")
 
 
 def reconcile(report: list[dict], gh: GitHub, threshold: int) -> None:
@@ -222,7 +239,7 @@ def reconcile(report: list[dict], gh: GitHub, threshold: int) -> None:
     suppressed_ids = {r["id"] for h in outage_hosts for r in by_host[h]}
     individual = [r for r in flagged if r["id"] not in suppressed_ids]
 
-    reachable_now = {r["id"]: r for r in report if r.get("reachable")}
+    by_id = {r["id"]: r for r in report}
     open_issues = gh.open_automated_issues()
     gh.ensure_labels()
 
@@ -254,7 +271,7 @@ def reconcile(report: list[dict], gh: GitHub, threshold: int) -> None:
         )
         print(f"opened issue for {r['id']}")
 
-    # 3. auto-close recovered / superseded issues
+    # 3. auto-close issues whose entry is no longer flagged, or is covered by an outage issue
     for issue in open_issues:
         body = issue.get("body") or ""
         for kind, value in (("id", None), ("domain", None)):
@@ -263,19 +280,17 @@ def reconcile(report: list[dict], gh: GitHub, threshold: int) -> None:
                 continue
             value = body.split(tag, 1)[1].split(" ", 1)[0].strip()
             if kind == "id":
-                rec = reachable_now.get(value)
-                still_flagged = any(r["id"] == value for r in flagged)
-                if rec and not still_flagged:
+                rec = by_id.get(value)
+                if rec and not rec.get("flagged"):
                     gh.close_issue(
                         issue["number"],
-                        f"Reachable again as of {today} (HTTP {rec['http']}). "
-                        "Closing automatically.",
+                        f"{_close_reason(rec, today)} Closing automatically.",
                     )
-                    print(f"closed recovered issue #{issue['number']} ({value})")
+                    print(f"closed resolved issue #{issue['number']} ({value})")
                 elif value in suppressed_ids:
                     gh.close_issue(
                         issue["number"],
-                        f"Superseded by the host-level outage issue for `{_host(rec['url']) if rec else value}` "
+                        f"Superseded by the host-level outage issue for `{_host(rec['url'])}` "
                         f"as of {today}. Closing automatically.",
                     )
                     print(f"closed superseded issue #{issue['number']} ({value})")
@@ -283,8 +298,8 @@ def reconcile(report: list[dict], gh: GitHub, threshold: int) -> None:
                 if value not in outage_hosts:
                     gh.close_issue(
                         issue["number"],
-                        f"All datasets on `{value}` are reachable again (or below the "
-                        f"outage threshold) as of {today}. Closing automatically.",
+                        f"`{value}` no longer has enough dead datasets to count as an "
+                        f"outage as of {today}. Closing automatically.",
                     )
                     print(f"closed recovered outage issue #{issue['number']} ({value})")
 
